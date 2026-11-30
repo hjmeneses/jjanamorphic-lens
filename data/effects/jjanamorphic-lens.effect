@@ -1,0 +1,241 @@
+// JJAnamorphic Lens: destellos de lente anamorfica.
+//
+// Pasadas (ver jjanamorphic-lens.c):
+//   Bright     fuente (w x h) -> brillo (w/2 x h/2): solo lo que pasa del umbral, con rodilla suave
+//   Streak     brillo -> raya (w/4 x h/2), 5 veces con paso 1, 3, 9, 27 y 81: cada vez 9 lecturas
+//              horizontales con caida exponencial, asi la raya llega a cruzar casi todo el cuadro
+//   Down/Blur  brillo -> resplandor (w/8 x h/8), desenfocado: da el bloom, los fantasmas y el velo
+//   Composite  fuente + raya + fantasmas + velo + luces virtuales (calculadas, no leidas)
+
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform texture2d streak_tex;
+uniform texture2d glow_tex;
+
+uniform float2 texel;      // 1 / tamano de la textura de entrada
+uniform float2 blur_dir;   // paso de Blur en uv
+uniform float step_px;     // paso de Streak, en texeles de la entrada
+uniform float len_px;      // largo de la raya, en texeles de la entrada
+
+uniform float threshold;
+uniform float knee;
+
+uniform float2 size;              // tamano de la fuente en px
+uniform float2 streak_texel;      // 1 / tamano de la textura de la raya
+uniform float streak_amount;
+uniform float streak_softness;
+uniform float4 streak_color;
+uniform float source_tint;
+uniform float bloom_amount;
+uniform float ghost_amount;
+uniform float veil_amount;
+
+// Luces virtuales: .xy posicion en uv (puede estar fuera de 0–1), .z intensidad
+uniform float4 light0;
+uniform float4 light1;
+uniform float4 light2;
+uniform float4 light_color;
+uniform float light_length;   // largo de su raya, en fraccion del ancho
+uniform float light_thickness; // grosor de su raya, en px
+
+sampler_state linBorder {
+	Filter    = Linear;
+	AddressU  = Border;
+	AddressV  = Border;
+	BorderColor = 00000000;
+};
+
+sampler_state linClamp {
+	Filter   = Linear;
+	AddressU = Clamp;
+	AddressV = Clamp;
+};
+
+struct VertData {
+	float4 pos : POSITION;
+	float2 uv  : TEXCOORD0;
+};
+
+VertData VSDefault(VertData v_in)
+{
+	VertData vert_out;
+	vert_out.pos = mul(float4(v_in.pos.xyz, 1.0), ViewProj);
+	vert_out.uv  = v_in.uv;
+	return vert_out;
+}
+
+float maxc(float3 c)
+{
+	return max(c.r, max(c.g, c.b));
+}
+
+// ------------------------------------------------------------------------------------- brillo
+
+float4 PSBright(VertData v_in) : TARGET
+{
+	// 4 lecturas bilineales = promedio de 4x4 texeles de la fuente
+	float2 o = texel * 0.5;
+	float4 c = image.Sample(linClamp, v_in.uv + float2(-o.x, -o.y));
+	c += image.Sample(linClamp, v_in.uv + float2(o.x, -o.y));
+	c += image.Sample(linClamp, v_in.uv + float2(-o.x, o.y));
+	c += image.Sample(linClamp, v_in.uv + float2(o.x, o.y));
+	c *= 0.25;
+	float3 rgb = c.rgb * c.a;
+	float l = maxc(rgb);
+	// Rodilla suave (como el bloom de los motores de juego): sin borde duro en el umbral
+	float k = max(knee, 1e-4);
+	float soft = clamp(l - threshold + k, 0.0, 2.0 * k);
+	soft = soft * soft / (4.0 * k);
+	float contrib = max(soft, l - threshold) / max(l, 1e-4);
+	return float4(rgb * contrib, 1.0);
+}
+
+// --------------------------------------------------------------------------------------- raya
+
+float4 PSStreak(VertData v_in) : TARGET
+{
+	float3 sum = float3(0.0, 0.0, 0.0);
+	float wsum = 0.0;
+	for (int i = -4; i <= 4; i++) {
+		float fi = float(i);
+		float w = exp(-abs(fi) * step_px / max(len_px, 1.0));
+		sum += image.Sample(linBorder, v_in.uv + float2(fi * step_px * texel.x, 0.0)).rgb * w;
+		wsum += w;
+	}
+	return float4(sum / wsum, 1.0);
+}
+
+// -------------------------------------------------------------------------- resplandor (bloom)
+
+float4 PSDown(VertData v_in) : TARGET
+{
+	float2 o = texel;
+	float3 c = image.Sample(linClamp, v_in.uv + float2(-o.x, -o.y)).rgb;
+	c += image.Sample(linClamp, v_in.uv + float2(o.x, -o.y)).rgb;
+	c += image.Sample(linClamp, v_in.uv + float2(-o.x, o.y)).rgb;
+	c += image.Sample(linClamp, v_in.uv + float2(o.x, o.y)).rgb;
+	return float4(c * 0.25, 1.0);
+}
+
+float4 PSBlur(VertData v_in) : TARGET
+{
+	// Gaussiana de 9 lecturas (sigma ~2 pasos)
+	float3 c = image.Sample(linBorder, v_in.uv).rgb * 0.2270;
+	c += image.Sample(linBorder, v_in.uv + blur_dir * 1.3846).rgb * 0.3162;
+	c += image.Sample(linBorder, v_in.uv - blur_dir * 1.3846).rgb * 0.3162;
+	c += image.Sample(linBorder, v_in.uv + blur_dir * 3.2308).rgb * 0.0703;
+	c += image.Sample(linBorder, v_in.uv - blur_dir * 3.2308).rgb * 0.0703;
+	return float4(c, 1.0);
+}
+
+// ---------------------------------------------------------------------------------- composicion
+
+float3 hue(float h)
+{
+	float3 k = frac(float3(h, h + 0.6667, h + 0.3333)) * 6.0 - 3.0;
+	return saturate(abs(k) - 1.0);
+}
+
+// Valor i (0–4) de una lista de 5 (sin arreglos: el convertidor a GLSL de OBS no los inicializa)
+float pick5(int i, float a, float b, float c, float d, float e)
+{
+	return i == 0 ? a : i == 1 ? b : i == 2 ? c : i == 3 ? d : e;
+}
+
+// Fantasmas de lo brillante de la imagen: el fantasma de una luz en L cae en 0.5 + (L - 0.5) * s,
+// asi que este pixel recibe la luz que esta en 0.5 + (uv - 0.5) / s. Cada canal con una escala un
+// poco distinta: borde de colores.
+float3 imageGhosts(float2 uv)
+{
+	float3 g = float3(0.0, 0.0, 0.0);
+	for (int i = 0; i < 5; i++) {
+		float s = pick5(i, -0.55, -1.0, -1.7, 0.7, 2.2);
+		float2 d = (uv - 0.5) / s;
+		float fade = saturate(1.0 - length(d) * 1.6);
+		float3 c;
+		c.r = glow_tex.Sample(linBorder, 0.5 + d * 0.97).r;
+		c.g = glow_tex.Sample(linBorder, 0.5 + d).g;
+		c.b = glow_tex.Sample(linBorder, 0.5 + d * 1.03).b;
+		g += c * fade * lerp(float3(1.0, 1.0, 1.0), hue(float(i) * 0.21 + 0.55), 0.6);
+	}
+	return g * 0.5;
+}
+
+// Una luz virtual (posicion P en uv, intensidad I): raya, nucleo, fantasmas ovalados y velo.
+// Todo calculado, asi una luz fuera del cuadro mete su raya y sus fantasmas desde el borde.
+float3 virtualLight(float2 uv, float4 L)
+{
+	float I = L.z;
+	if (I <= 0.0)
+		return float3(0.0, 0.0, 0.0);
+	float2 P = L.xy;
+	float2 dp = (uv - P) * size;                       // en px
+	float th = max(light_thickness, 0.5);
+	float len = max(light_length * size.x, 1.0);
+	float streak = exp(-abs(dp.y) / th) * exp(-abs(dp.x) / len);
+	streak += 0.35 * exp(-abs(dp.y) / (th * 6.0)) * exp(-abs(dp.x) / (len * 0.4));
+	float r = size.y * 0.06;
+	float core = exp(-dot(dp, dp) / (r * r));
+	float halo = exp(-length(dp) / (size.y * 0.25)) * 0.25;
+	float3 c = light_color.rgb * (streak * 1.4 + halo) + float3(1.0, 1.0, 1.0) * core * 0.9;
+
+	// Fantasmas: ovalos (lente anamorfica: mas anchos que altos) sobre la linea luz–centro
+	for (int i = 0; i < 5; i++) {
+		float2 G = 0.5 + (P - 0.5) * pick5(i, -0.4, -0.85, -1.4, 0.45, 1.6);
+		float2 q = (uv - G) * size / (size.y * pick5(i, 0.05, 0.09, 0.14, 0.03, 0.2));
+		q.x *= 0.55;
+		float d = length(q);
+		float ring = exp(-pow((d - 1.0) / 0.12, 2.0)) * 0.5 + exp(-d * d) * 0.25;
+		c += hue(float(i) * 0.23 + 0.5) * ring * 0.18 * lerp(float3(1.0, 1.0, 1.0), light_color.rgb, 0.5);
+	}
+
+	// Velo: la luz cerca o dentro del cuadro lava la imagen
+	float2 outside = max(max(-P, P - 1.0), 0.0);
+	float near = exp(-length(outside) * 4.0);
+	c += light_color.rgb * veil_amount * near * 0.15;
+	return c * I;
+}
+
+float4 PSComposite(VertData v_in) : TARGET
+{
+	float2 uv = v_in.uv;
+	float4 src = image.Sample(linClamp, uv);
+
+	// Raya de lo brillante de la imagen: centro + suavizado vertical
+	float2 dy = float2(0.0, streak_texel.y);
+	float3 s = streak_tex.Sample(linClamp, uv).rgb;
+	float sw = streak_softness;
+	s += (streak_tex.Sample(linClamp, uv + dy).rgb + streak_tex.Sample(linClamp, uv - dy).rgb) * 0.5 * sw;
+	s += (streak_tex.Sample(linClamp, uv + dy * 2.5).rgb + streak_tex.Sample(linClamp, uv - dy * 2.5).rgb) * 0.2 * sw;
+	s /= 1.0 + 1.4 * sw;
+	float3 sc = lerp(streak_color.rgb * maxc(s) * 1.5, s, source_tint);
+	float3 add = sc * streak_amount * 40.0;
+
+	float3 glow = glow_tex.Sample(linClamp, uv).rgb;
+	add += glow * bloom_amount * 2.0;
+	add += imageGhosts(uv) * ghost_amount * 3.0;
+
+	// Velo de lo brillante: promedio del resplandor en 5 puntos
+	float3 avg = glow_tex.Sample(linClamp, float2(0.5, 0.5)).rgb + glow_tex.Sample(linClamp, float2(0.2, 0.25)).rgb +
+		     glow_tex.Sample(linClamp, float2(0.8, 0.25)).rgb + glow_tex.Sample(linClamp, float2(0.2, 0.75)).rgb +
+		     glow_tex.Sample(linClamp, float2(0.8, 0.75)).rgb;
+	float3 veil = lerp(streak_color.rgb, float3(1.0, 1.0, 1.0), 0.5) * maxc(avg) * 0.2 * veil_amount;
+
+	add += virtualLight(uv, light0) + virtualLight(uv, light1) + virtualLight(uv, light2);
+
+	// Luz que se suma, comprimida para que no se queme a blanco plano
+	add = 1.0 - exp(-max(add, 0.0));
+	veil = 1.0 - exp(-veil);
+
+	float3 base = src.rgb * src.a;                 // premultiplicado
+	base = base + veil * (1.0 - base) * src.a;     // el velo levanta los negros
+	float3 rgb = 1.0 - (1.0 - base) * (1.0 - add); // pantalla: suma sin pasarse de 1
+	float a = saturate(src.a + maxc(add));
+	return float4(rgb, a);
+}
+
+technique Bright { pass { vertex_shader = VSDefault(v_in); pixel_shader = PSBright(v_in); } }
+technique Streak { pass { vertex_shader = VSDefault(v_in); pixel_shader = PSStreak(v_in); } }
+technique Down { pass { vertex_shader = VSDefault(v_in); pixel_shader = PSDown(v_in); } }
+technique Blur { pass { vertex_shader = VSDefault(v_in); pixel_shader = PSBlur(v_in); } }
+technique Composite { pass { vertex_shader = VSDefault(v_in); pixel_shader = PSComposite(v_in); } }
