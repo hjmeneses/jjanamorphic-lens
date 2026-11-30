@@ -1,113 +1,131 @@
-# Live Glass
+# JJAnamorphic Lens
 
-*A glass filter for OBS Studio that goes straight on a source and refracts whatever is underneath it.*
+*Anamorphic lens flares for OBS Studio: long blue streaks, ghosts and veiling glare, from the lights in your scene and from virtual lights off-screen.*
 
-Filtro para **OBS Studio** que convierte una fuente en vidrio: la forma de la fuente (texto, PNG con transparencia, figuras…) refracta, desenfoca y tiñe la escena que tiene debajo. Se pone directo en la fuente, sin escenas aparte: si mueves, escalas, rotas o recortas la fuente, el vidrio la sigue.
+Filtro para **OBS Studio** que le da a cualquier escena el look de lente anamórfica del cine de ciencia ficción reciente: rayas horizontales largas y azules que salen de las luces, fantasmas ovalados de colores y un velo que lava la imagen cuando la luz pega de frente. Es un homenaje: JJA son solo tres letras.
+
+Además de las luces que hay en la imagen, trae **luces virtuales**: luces que no están en la escena, como las linternas que se apuntan a la lente desde fuera de cuadro para que el destello cruce la toma. Así el efecto funciona aunque tu escena no tenga ninguna luz.
+
+![Barrido: dos luces virtuales cruzan el cuadro con su raya azul, fantasmas ovalados y velo](images/sweep.jpg)
+
+<sub>Captura de OBS sobre una escena de prueba: barrido con dos luces virtuales a la mitad. / Capture from OBS on a test scene: sweep with two virtual lights halfway through.</sub>
 
 *[English below](#english)*
 
 ## Descarga e instalación
 
-Descarga el último [release](https://github.com/hjmeneses/live-glass/releases/latest) (compilado para OBS 33):
+Descarga el último [release](https://github.com/hjmeneses/jjanamorphic-lens/releases/latest) (compilado para OBS 33):
 
 - **Windows:** con OBS cerrado, descomprime el `.zip` en `C:\ProgramData\obs-studio\plugins`.
-- **Ubuntu:** `sudo apt install ./live-glass-<versión>-x86_64-linux-gnu.deb`.
+- **Ubuntu:** `sudo apt install ./jjanamorphic-lens-<versión>-x86_64-linux-gnu.deb`.
 - **macOS:** instala el `.pkg` (compilado para macOS pero sin probar).
 
-En la fuente: **Filtros → + → Vidrio vivo** (en inglés, **Live Glass**).
+En la escena o fuente: **Filtros → + → JJAnamorphic Lens**. Ponlo en la escena completa (o en un grupo) para que los destellos cubran todo el cuadro; en una fuente sola quedan dentro de su tamaño.
 
 ## Cómo funciona
 
-Un filtro de OBS solo ve los píxeles de su propia fuente, así que el vidrio no puede leer lo que hay debajo. Este filtro lo resuelve dibujando él mismo la escena donde está la fuente, en una textura aparte y sin la fuente (si no, se vería a sí misma). Con la posición, escala, rotación y recorte de la fuente en esa escena sabe qué parte del fondo cae bajo cada píxel, y ahí aplica el vidrio de [obs-liquid-glass](https://github.com/hjmeneses/obs-liquid-glass) (`liquid-glass-forma.shader`): bisel con refracción, desenfoque, dispersión de color, tinte y brillo de borde.
+**Luces de la imagen.** Lo que pasa del umbral de brillo suelta su raya, resplandor, fantasmas y velo. Una raya que cruza media pantalla necesitaría leer cientos de píxeles por cada píxel; aquí se hace como en los motores de juegos, en varias pasadas a baja resolución:
 
-- **Escena que refracta:** en automático usa la escena al aire si la fuente está en ella; si no, la primera escena que la tenga. También puedes elegirla.
-- **Qué se ve a través:** toda la escena menos la propia fuente, incluidas las capas que estén encima de ella.
-- **Costo:** dibuja la escena una vez más por cada fuente con el filtro.
-- **Grupos:** el filtro toma en cuenta el grupo cuando la fuente está dentro de uno y refracta la escena de afuera, no solo el grupo. Si la fuente está en una escena anidada, el vidrio refracta esa escena anidada, no la de afuera.
-- **Límite conocido:** si la fuente se dibuja sola (color, squircle, navegador, video) y además su elemento tiene recorte, filtro de escala o un modo de fusión distinto de Normal, la fuente puede verse en su propio fondo.
+1. **Brillo** (½ de resolución): solo lo que pasa del umbral, con una rodilla suave para que no haya borde duro.
+2. **Raya** (¼ de ancho): 5 pasadas horizontales de 9 lecturas con paso 1, 3, 9, 27 y 81. Cada una cubre el hueco entre las lecturas de la siguiente, así la raya sale continua y llega a cruzar el cuadro con 45 lecturas.
+3. **Resplandor** (⅛): desenfoque que da el bloom, los fantasmas (el reflejo de cada luz al otro lado del centro, con borde de colores) y el velo.
+
+![Luces de la imagen: una barra y dos cuadros blancos sueltan rayas azules horizontales](images/image-lights.jpg)
+
+**Luces virtuales.** Su posición, intensidad y parpadeo se calculan en el plugin cada cuadro, y el shader dibuja su raya, núcleo, fantasmas ovalados y velo sin leer la imagen. Por eso pueden estar fuera del cuadro y meter su raya desde el borde. Hay cuatro modos:
+
+| Modo | Qué hace |
+|---|---|
+| Apagadas | Solo las luces de la imagen |
+| Barrido | Las luces cruzan el cuadro de izquierda a derecha, en bucle o con *Progreso* (desde el dock, como una secuencia) |
+| Linternas al azar | Entran por un lado a una altura al azar, cruzan en 0.6–1.6 s y se apagan, tantas veces por minuto como pidas |
+| Fija | Se queda donde la pongas, también fuera del cuadro |
+
+![Luz fija fuera de cuadro a la derecha: su raya entra desde el borde, con fantasmas de colores](images/offscreen.jpg)
 
 ## Propiedades
 
-Las distancias van en píxeles de la escena, así el vidrio se ve igual aunque escales la fuente.
-
 | Propiedad | Qué hace |
 |---|---|
-| Escena que refracta | Automática o una escena elegida |
-| Desenfoque | Radio del desenfoque del fondo |
-| Ancho del bisel / Perfil del bisel | Qué tan ancha es la orilla que refracta; 0 = perfil suave, 1 = convexo tipo iOS |
-| Refracción | Cuánto se desvía el fondo en el bisel (negativo = lupa) |
-| Magnificación del interior | Zoom del interior hacia el centro de la fuente |
-| Dispersión de color | Separa rojo, verde y azul en el bisel |
-| Saturación | Saturación del fondo a través del vidrio |
-| Color del tinte / Cantidad de tinte / Tinte en el bisel | Tinte del vidrio; el último lo desvanece hacia la orilla |
-| Brillo de borde / Ángulo de la luz / Giro de la luz / Luz del lado opuesto | Reflejo en la orilla |
-| Grano de escarcha | Vidrio esmerilado |
-| Ondulación líquida / Velocidad | Deformación animada |
-| Bisel suave | Sin facetas en formas curvas, a cambio de más lecturas |
+| **Luces de la imagen** | |
+| Umbral de brillo / Suavidad del umbral | Qué tan brillante debe ser algo para soltar destello |
+| Intensidad / Largo / Suavidad de la raya | La raya horizontal: cuánta luz, hasta dónde llega (% del ancho) y qué tan difusa |
+| Color de la raya / Color de la luz original | 0 = todo del color de la raya (azul por defecto); 1 = conserva el color de cada luz |
+| Resplandor / Fantasmas / Velo | Bloom alrededor de las luces, reflejos al otro lado del centro y cuánto lava la imagen |
+| **Luces virtuales** | |
+| Modo / Cantidad de luces | Ver la tabla de arriba; 1 a 3 luces |
+| Reproducir en bucle / Duración / Progreso | Para el barrido, igual que los filtros de secuencia |
+| Linternas por minuto | Para *Linternas al azar* |
+| Posición X / Y | Dónde va la luz fija (fuera de 0–100 % = fuera de cuadro); Y también es la altura del barrido |
+| Inclinación del barrido | El barrido sube o baja al cruzar |
+| Intensidad / Color / Largo y grosor de la raya / Parpadeo | Cómo se ven las luces virtuales; el parpadeo imita una linterna en mano |
+
+Con el [Shader Dock](https://github.com/hjmeneses/shader-dock) (o el [dock HTML](https://github.com/hjmeneses/obs-shader-dock)) el barrido se dispara con **Iniciar** como cualquier secuencia.
 
 ## Compilar
 
-Con la [plantilla oficial de plugins de OBS](https://github.com/obsproject/obs-plugintemplate): `cmake --preset windows-x64` y `cmake --build build_x64 --config RelWithDebInfo`. El código está en `src/` y el shader en `data/effects/live-glass.effect`.
-
-`tools/test_glass.py` prueba el filtro contra un OBS abierto (obs-websocket 5): arma su propia escena de prueba y comprueba que con el vidrio en neutro se vea el fondo exacto, también con la fuente movida, escalada, rotada y recortada.
+Con la [plantilla oficial de plugins de OBS](https://github.com/obsproject/obs-plugintemplate): `cmake --preset windows-x64` y `cmake --build build_x64 --config RelWithDebInfo`. El código está en `src/jjanamorphic-lens.c` y el efecto de GPU en `data/effects/jjanamorphic-lens.effect`.
 
 ## macOS y Linux
 
-El plugin se compila en CI para macOS y Ubuntu con cada cambio. Además, su efecto de GPU (`data/effects/live-glass.effect`) se revisó sin abrir OBS con la misma traducción a GLSL que hace OBS en macOS y Linux, compilando el resultado con glslang (el compilador de referencia de OpenGL), y con el compilador de Direct3D: compila en los dos. También se probó en OBS 33 real. El efecto carga sin errores en OpenGL y en Direct3D en Windows, y en OpenGL con Mesa en Ubuntu 26.04 (WSL). En ese Ubuntu el plugin se instaló con el `.deb` de la release, OBS lo cargó y en las capturas refracta y desenfoca lo que tiene detrás. Falta probarlo en una Mac; si algo se ve distinto ahí, abre un issue.
+El plugin se compila en CI para macOS y Ubuntu con cada cambio. Su efecto de GPU se revisó sin abrir OBS con la misma traducción a GLSL que hace OBS en macOS y Linux, compilando el resultado con glslang (el compilador de referencia de OpenGL), y con el compilador de Direct3D: compila en los dos. Se probó en OBS 33 real en Windows (Direct3D). Falta probarlo en una Mac y en Linux; si algo se ve distinto ahí, abre un issue.
 
-En Linux, el `.deb` instala en `/usr`, donde busca plugins el OBS del PPA de Ubuntu (`ppa:obsproject/obs-studio`). El `.deb` de OBS que se publica en GitHub instala en `/usr/local` y no busca en `/usr`. Con ese OBS, enlaza `/usr/lib/x86_64-linux-gnu/obs-plugins/live-glass.so` en `/usr/local/lib/x86_64-linux-gnu/obs-plugins/` y `/usr/share/obs/obs-plugins/live-glass` en `/usr/local/share/obs/obs-plugins/`.
+En Linux, el `.deb` instala en `/usr`, donde busca plugins el OBS del PPA de Ubuntu (`ppa:obsproject/obs-studio`). El `.deb` de OBS que se publica en GitHub instala en `/usr/local` y no busca en `/usr`. Con ese OBS, enlaza `/usr/lib/x86_64-linux-gnu/obs-plugins/jjanamorphic-lens.so` en `/usr/local/lib/x86_64-linux-gnu/obs-plugins/` y `/usr/share/obs/obs-plugins/jjanamorphic-lens` en `/usr/local/share/obs/obs-plugins/`.
 
 ## Transparencia y uso de IA
 
 Siguiendo las [directrices de recursos de OBS](https://obsproject.com/forum/resources/) y la [política de IA de OBS Studio](https://github.com/obsproject/obs-studio/blob/master/CONTRIBUTING.md#aimachine-learning-policy):
 
 - **Asistencia de IA:** Este plugin se desarrolló con apoyo de asistentes de programación de IA para la implementación en C y del shader, las pruebas, el CI multiplataforma y la documentación, bajo dirección, revisión y pruebas del autor.
-- **Verificación y pruebas:** Incluye pruebas automáticas contra OBS (`tools/test_glass.py`), compilación en CI para Windows, macOS y Ubuntu, y pruebas en vivo en OBS Studio 33 (paquete de macOS compilado pero sin probar en hardware).
+- **Verificación y pruebas:** Compilación en CI para Windows, macOS y Ubuntu, revisión del efecto para Direct3D y OpenGL, y pruebas en vivo en OBS Studio 33 en Windows (paquetes de macOS y Linux compilados pero sin probar en esos sistemas).
 
 ---
 
 ## English
 
-A filter for **OBS Studio** that turns a source into glass: the source's shape (text, PNG with transparency, shapes…) refracts, blurs and tints the scene underneath it. It goes straight on the source, no extra scenes: move, scale, rotate or crop the source and the glass follows.
+A filter for **OBS Studio** that gives any scene the anamorphic lens look of recent sci-fi movies: long blue horizontal streaks coming off the lights, colored oval ghosts, and a veiling glare that washes the image when the light hits the lens. It's a tribute: JJA is just three letters.
+
+Besides the lights in the image, it has **virtual lights**: lights that aren't in the scene, like flashlights pointed at the lens from off-screen so the flare crosses the shot. That way the effect works even if your scene has no lights at all.
 
 ### Install
 
-Download the latest [release](https://github.com/hjmeneses/live-glass/releases/latest) (built for OBS 33):
+Download the latest [release](https://github.com/hjmeneses/jjanamorphic-lens/releases/latest) (built for OBS 33):
 
 - **Windows:** with OBS closed, unzip the `.zip` into `C:\ProgramData\obs-studio\plugins`.
-- **Ubuntu:** `sudo apt install ./live-glass-<version>-x86_64-linux-gnu.deb`.
+- **Ubuntu:** `sudo apt install ./jjanamorphic-lens-<version>-x86_64-linux-gnu.deb`.
 - **macOS:** install the `.pkg` (built for macOS but untested).
 
-On the source: **Filters → + → Live Glass**.
+On the scene or source: **Filters → + → JJAnamorphic Lens**. Put it on the whole scene (or a group) so the flares cover the full frame; on a single source they stay inside its size.
 
 ### How it works
 
-An OBS filter only sees its own source's pixels, so glass can't read what is under it. This filter draws the scene the source is in by itself, into a separate texture and without the source. From the source's position, scale, rotation and crop in that scene it knows which part of the background falls under each pixel, and applies the glass from [obs-liquid-glass](https://github.com/hjmeneses/obs-liquid-glass) (`liquid-glass-shape.shader`): refracting bezel, blur, color dispersion, tint and edge highlight.
+**Lights in the image.** Anything above the brightness threshold gets a streak, glow, ghosts and veil. A streak across half the screen would need hundreds of reads per pixel; here it's done the way game engines do it, in several low-resolution passes: a bright pass at ½ resolution with a soft knee, a streak at ¼ width built from 5 horizontal passes of 9 reads with steps 1, 3, 9, 27 and 81 (continuous, frame-wide, 45 reads), and a ⅛ glow that gives the bloom, the ghosts (each light mirrored across the center, with colored fringes) and the veil.
 
-- **Scene to refract:** Automatic uses the program scene if the source is in it, otherwise the first scene that contains it. You can also pick one.
-- **What shows through:** the whole scene except the source itself, including layers above it.
-- **Cost:** the scene is drawn once more for each source with the filter.
-- **Groups:** the filter accounts for the group when the source is inside one and refracts the outer scene, not just the group. In a nested scene, the glass refracts that nested scene, not the outer one.
-- **Known limit:** if the source draws itself (color, squircle, browser, video) and its scene item also has crop, a scale filter or a blend mode other than Normal, the source may show up in its own background.
+**Virtual lights.** Their position, intensity and flicker are computed in the plugin every frame, and the shader draws their streak, core, oval ghosts and veil without reading the image, so they can sit off-screen and push their streak in from the edge. Modes: **Off**, **Sweep** (crosses left to right, looping or driven by *Progress* from the dock like a sequence), **Random flashlights** (enter from one side at a random height, cross in 0.6–1.6 s and fade, as many per minute as you ask), and **Fixed** (stays where you put it, including off-screen).
 
-Distances are in scene pixels, so the glass looks the same when you scale the source.
+### Properties
+
+- **Lights in the image:** brightness threshold and softness; streak intensity, length (% of width) and softness; streak color and how much of each light's original color to keep; glow, ghosts and veiling glare.
+- **Virtual lights:** mode and number of lights (1–3); loop / duration / progress for the sweep; flashlights per minute; position X / Y (outside 0–100 % = off-screen; Y is also the sweep height); sweep tilt; intensity, color, streak length and thickness, and flicker (like a hand-held flashlight).
+
+With [Shader Dock](https://github.com/hjmeneses/shader-dock) (or the [HTML dock](https://github.com/hjmeneses/obs-shader-dock)) the sweep starts with **Play** like any sequence.
 
 ### Build
 
-With the [official OBS plugin template](https://github.com/obsproject/obs-plugintemplate): `cmake --preset windows-x64` and `cmake --build build_x64 --config RelWithDebInfo`. `tools/test_glass.py` tests the filter against a running OBS (obs-websocket 5).
+With the [official OBS plugin template](https://github.com/obsproject/obs-plugintemplate): `cmake --preset windows-x64` and `cmake --build build_x64 --config RelWithDebInfo`.
 
 ### macOS and Linux
 
-The plugin is built in CI for macOS and Ubuntu on every change. Its GPU effect (`data/effects/live-glass.effect`) was also checked without opening OBS, using the same GLSL translation OBS performs on macOS and Linux and compiling the result with glslang (the OpenGL reference compiler), as well as with the Direct3D compiler: it compiles on both. It was also tried in real OBS 33. The effect loads without errors on OpenGL and Direct3D on Windows, and on OpenGL with Mesa on Ubuntu 26.04 (WSL). On that Ubuntu the plugin was installed from the release `.deb`, OBS loaded it, and the screenshots show it refracting and blurring what is behind it. It still needs a try on a Mac; if something looks different there, please open an issue.
+The plugin is built in CI for macOS and Ubuntu on every change. Its GPU effect was checked without opening OBS, using the same GLSL translation OBS performs on macOS and Linux and compiling the result with glslang (the OpenGL reference compiler), as well as with the Direct3D compiler: it compiles on both. It was tried in real OBS 33 on Windows (Direct3D). It still needs a try on a Mac and on Linux; if something looks different there, please open an issue.
 
-On Linux, the `.deb` installs to `/usr`, where the OBS from the Ubuntu PPA (`ppa:obsproject/obs-studio`) looks for plugins. The OBS `.deb` published on GitHub installs to `/usr/local` and doesn't look in `/usr`. With that OBS, link `/usr/lib/x86_64-linux-gnu/obs-plugins/live-glass.so` into `/usr/local/lib/x86_64-linux-gnu/obs-plugins/` and `/usr/share/obs/obs-plugins/live-glass` into `/usr/local/share/obs/obs-plugins/`.
+On Linux, the `.deb` installs to `/usr`, where the OBS from the Ubuntu PPA (`ppa:obsproject/obs-studio`) looks for plugins. The OBS `.deb` published on GitHub installs to `/usr/local` and doesn't look in `/usr`. With that OBS, link `/usr/lib/x86_64-linux-gnu/obs-plugins/jjanamorphic-lens.so` into `/usr/local/lib/x86_64-linux-gnu/obs-plugins/` and `/usr/share/obs/obs-plugins/jjanamorphic-lens` into `/usr/local/share/obs/obs-plugins/`.
 
 ### Development Transparency & AI Disclosure
 
 In compliance with the [OBS Project Resource Guidelines](https://obsproject.com/forum/resources/) and the [OBS AI/Machine Learning Policy](https://github.com/obsproject/obs-studio/blob/master/CONTRIBUTING.md#aimachine-learning-policy):
 
 - **AI Assistance:** This plugin was developed with the assistance of AI coding tools for the C and shader implementation, tests, cross-platform CI, and documentation, under the author's direction, review, and testing.
-- **Verification & Testing:** Includes automated tests against OBS (`tools/test_glass.py`), CI builds for Windows, macOS and Ubuntu, and live testing in OBS Studio 33 (macOS package built but not tested on hardware).
+- **Verification & Testing:** CI builds for Windows, macOS and Ubuntu, a Direct3D and OpenGL check of the effect, and live testing in OBS Studio 33 on Windows (macOS and Linux packages built but not tested on those systems).
 
 ## License
 
