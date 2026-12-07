@@ -60,7 +60,7 @@ En la escena o fuente: **Filtros → + → JJAnamorphic Lens**. Ponlo en la esce
 | Inclinación del barrido | El barrido sube o baja al cruzar |
 | Intensidad / Color / Largo y grosor de la raya / Parpadeo | Cómo se ven las luces virtuales; el parpadeo imita una linterna en mano |
 
-Con el [Shader Dock](https://github.com/hjmeneses/shader-dock) (o el [dock HTML](https://github.com/hjmeneses/obs-shader-dock)) el barrido se dispara con **Iniciar** como cualquier secuencia.
+Con el [Shader Dock](https://github.com/hjmeneses/shader-dock) (o el [dock HTML](https://github.com/hjmeneses/schnusky-shader-dock)) el barrido se dispara con **Iniciar** como cualquier secuencia.
 
 ## Compilar
 
@@ -139,7 +139,7 @@ On the scene or source: **Filters → + → JJAnamorphic Lens**. Put it on the w
 | Sweep tilt | The sweep rises or falls as it crosses |
 | Intensity / Light color / Streak length and thickness / Flicker | How the virtual lights look; the flicker imitates a hand-held flashlight |
 
-With [Shader Dock](https://github.com/hjmeneses/shader-dock) (or the [HTML dock](https://github.com/hjmeneses/obs-shader-dock)) the sweep starts with **Play** like any sequence.
+With [Shader Dock](https://github.com/hjmeneses/shader-dock) (or the [HTML dock](https://github.com/hjmeneses/schnusky-shader-dock)) the sweep starts with **Play** like any sequence.
 
 ### Build
 
