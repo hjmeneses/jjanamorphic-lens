@@ -83,11 +83,15 @@ Siguiendo las [directrices de recursos de OBS](https://obsproject.com/forum/reso
 
 ## English
 
-A filter for **OBS Studio** that gives any scene the anamorphic lens look of recent sci-fi movies: long blue horizontal streaks coming off the lights, colored oval ghosts, and a veiling glare that washes the image when the light hits the lens. It's a tribute: JJA is just three letters.
+A filter for **OBS Studio** that gives any scene the anamorphic lens look of recent sci-fi movies: long blue horizontal streaks coming off the lights, coloured oval ghosts, and a veil that washes the image when the light hits the lens head-on. It is a tribute: JJA is just three letters.
 
-Besides the lights in the image, it has **virtual lights**: lights that aren't in the scene, like flashlights pointed at the lens from off-screen so the flare crosses the shot. That way the effect works even if your scene has no lights at all.
+Besides the lights in the image, it has **virtual lights**: lights that are not in the scene, like the flashlights pointed at the lens from off-screen so the flare crosses the shot. That way the effect works even if your scene has no lights at all.
 
-### Install
+![Sweep: two virtual lights cross the frame with their blue streak, oval ghosts and veil](images/sweep.jpg)
+
+<sub>Capture from OBS on a test scene: sweep with two virtual lights halfway through.</sub>
+
+### Download and install
 
 Download the latest [release](https://github.com/hjmeneses/jjanamorphic-lens/releases/latest) (built for OBS 33):
 
@@ -95,30 +99,57 @@ Download the latest [release](https://github.com/hjmeneses/jjanamorphic-lens/rel
 - **Ubuntu:** `sudo apt install ./jjanamorphic-lens-<version>-x86_64-linux-gnu.deb`.
 - **macOS:** install the `.pkg` (built for macOS but untested).
 
-On the scene or source: **Filters → + → JJAnamorphic Lens**. Put it on the whole scene (or a group) so the flares cover the full frame; on a single source they stay inside its size.
+On the scene or source: **Filters → + → JJAnamorphic Lens**. Put it on the whole scene (or on a group) so the flares cover the whole frame; on a single source they stay inside its size.
 
 ### How it works
 
-**Lights in the image.** Anything above the brightness threshold gets a streak, glow, ghosts and veil. A streak across half the screen would need hundreds of reads per pixel; here it's done the way game engines do it, in several low-resolution passes: a bright pass at ½ resolution with a soft knee, a streak at ¼ width built from 5 horizontal passes of 9 reads with steps 1, 3, 9, 27 and 81 (continuous, frame-wide, 45 reads), and a ⅛ glow that gives the bloom, the ghosts (each light mirrored across the center, with colored fringes) and the veil.
+**Lights in the image.** Anything above the brightness threshold gives off its streak, glow, ghosts and veil. A streak that crosses half the screen would need to read hundreds of pixels for every pixel; here it is done the way game engines do it, in several low-resolution passes:
 
-**Virtual lights.** Their position, intensity and flicker are computed in the plugin every frame, and the shader draws their streak, core, oval ghosts and veil without reading the image, so they can sit off-screen and push their streak in from the edge. Modes: **Off**, **Sweep** (crosses left to right, looping or driven by *Progress* from the dock like a sequence), **Random flashlights** (enter from one side at a random height, cross in 0.6–1.6 s and fade, as many per minute as you ask), and **Fixed** (stays where you put it, including off-screen).
+1. **Bright pass** (½ resolution): only what is above the threshold, with a soft knee so there is no hard edge.
+2. **Streak** (¼ width): 5 horizontal passes of 9 reads with steps 1, 3, 9, 27 and 81. Each one fills the gap between the reads of the next, so the streak comes out continuous and can cross the frame with 45 reads.
+3. **Glow** (⅛): a blur that gives the bloom, the ghosts (the reflection of each light on the other side of the centre, with coloured fringes) and the veil.
+
+![Lights in the image: a bar and two white squares give off horizontal blue streaks](images/image-lights.jpg)
+
+**Virtual lights.** Their position, intensity and flicker are computed in the plugin every frame, and the shader draws their streak, core, oval ghosts and veil without reading the image. That is why they can be outside the frame and push their streak in from the edge. There are four modes:
+
+| Mode | What it does |
+|---|---|
+| Off | Only the lights in the image |
+| Sweep | The lights cross the frame from left to right, looping or with *Progress* (from the dock, like a sequence) |
+| Random flashlights | They come in from one side at a random height, cross in 0.6–1.6 s and go out, as many times per minute as you ask |
+| Fixed | Stays where you put it, outside the frame too |
+
+![Fixed light off-screen on the right: its streak comes in from the edge, with coloured ghosts](images/offscreen.jpg)
 
 ### Properties
 
-- **Lights in the image:** brightness threshold and softness; streak intensity, length (% of width) and softness; streak color and how much of each light's original color to keep; glow, ghosts and veiling glare.
-- **Virtual lights:** mode and number of lights (1–3); loop / duration / progress for the sweep; flashlights per minute; position X / Y (outside 0–100 % = off-screen; Y is also the sweep height); sweep tilt; intensity, color, streak length and thickness, and flicker (like a hand-held flashlight).
+| Property | What it does |
+|---|---|
+| **Lights in the image** | |
+| Brightness threshold / Threshold softness | How bright something must be to give off a flare |
+| Streak intensity / length / softness | The horizontal streak: how much light, how far it reaches (% of width) and how diffuse it is |
+| Streak color / Original light color | 0 = everything in the streak colour (blue by default); 1 = keeps the colour of each light |
+| Glow / Ghosts / Veiling glare | Bloom around the lights, reflections on the other side of the centre and how much it washes the image |
+| **Virtual lights** | |
+| Mode / Number of lights | See the table above; 1 to 3 lights |
+| Play in a loop / Cycle duration / Progress | For the sweep, same as the sequence filters |
+| Flashlights per minute | For *Random flashlights* |
+| Position X / Y | Where the fixed light goes (outside 0–100 % = off-screen); Y is also the height of the sweep |
+| Sweep tilt | The sweep rises or falls as it crosses |
+| Intensity / Light color / Streak length and thickness / Flicker | How the virtual lights look; the flicker imitates a hand-held flashlight |
 
 With [Shader Dock](https://github.com/hjmeneses/shader-dock) (or the [HTML dock](https://github.com/hjmeneses/obs-shader-dock)) the sweep starts with **Play** like any sequence.
 
 ### Build
 
-With the [official OBS plugin template](https://github.com/obsproject/obs-plugintemplate): `cmake --preset windows-x64` and `cmake --build build_x64 --config RelWithDebInfo`.
+With the official [OBS plugin template](https://github.com/obsproject/obs-plugintemplate): `cmake --preset windows-x64` and `cmake --build build_x64 --config RelWithDebInfo`. The code is in `src/jjanamorphic-lens.c` and the GPU effect in `data/effects/jjanamorphic-lens.effect`.
 
 ### macOS and Linux
 
 The plugin is built in CI for macOS and Ubuntu on every change. Its GPU effect was checked without opening OBS, using the same GLSL translation OBS performs on macOS and Linux and compiling the result with glslang (the OpenGL reference compiler), as well as with the Direct3D compiler: it compiles on both. It was tried in real OBS 33 on Windows (Direct3D). It still needs a try on a Mac and on Linux; if something looks different there, please open an issue.
 
-On Linux, the `.deb` installs to `/usr`, where the OBS from the Ubuntu PPA (`ppa:obsproject/obs-studio`) looks for plugins. The OBS `.deb` published on GitHub installs to `/usr/local` and doesn't look in `/usr`. With that OBS, link `/usr/lib/x86_64-linux-gnu/obs-plugins/jjanamorphic-lens.so` into `/usr/local/lib/x86_64-linux-gnu/obs-plugins/` and `/usr/share/obs/obs-plugins/jjanamorphic-lens` into `/usr/local/share/obs/obs-plugins/`.
+On Linux, the `.deb` installs to `/usr`, where the OBS from the Ubuntu PPA (`ppa:obsproject/obs-studio`) looks for plugins. The OBS `.deb` published on GitHub installs to `/usr/local` and does not look in `/usr`. With that OBS, link `/usr/lib/x86_64-linux-gnu/obs-plugins/jjanamorphic-lens.so` into `/usr/local/lib/x86_64-linux-gnu/obs-plugins/` and `/usr/share/obs/obs-plugins/jjanamorphic-lens` into `/usr/local/share/obs/obs-plugins/`.
 
 ### Development Transparency & AI Disclosure
 
