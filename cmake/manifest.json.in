@@ -1,0 +1,16 @@
+{
+  "display_name": "JJAnamorphic Lens",
+  "id": "com.github.hjmeneses.jjanamorphic-lens",
+  "version": "@PLUGIN_VERSION@",
+  "authors": ["hjmeneses"],
+  "name": "jjanamorphic-lens",
+  "description": "Anamorphic lens flares for OBS Studio: blue streaks, ghosts and veil from the lights in your scene and from virtual off-screen lights",
+  "os_arch": "windows-x64, macos, ubuntu-x86_64",
+  "urls": {
+    "repository": "https://github.com/hjmeneses/jjanamorphic-lens",
+    "website": "https://github.com/hjmeneses/jjanamorphic-lens",
+    "support": "https://github.com/hjmeneses/jjanamorphic-lens/issues"
+  },
+  "has_banner": false,
+  "has_icon": false
+}
