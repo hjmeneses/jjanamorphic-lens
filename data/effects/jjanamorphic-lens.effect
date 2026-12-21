@@ -201,25 +201,39 @@ float4 PSComposite(VertData v_in) : TARGET
 	float2 uv = v_in.uv;
 	float4 src = image.Sample(linClamp, uv);
 
-	// Raya de lo brillante de la imagen: centro + suavizado vertical
-	float2 dy = float2(0.0, streak_texel.y);
-	float3 s = streak_tex.Sample(linClamp, uv).rgb;
-	float sw = streak_softness;
-	s += (streak_tex.Sample(linClamp, uv + dy).rgb + streak_tex.Sample(linClamp, uv - dy).rgb) * 0.5 * sw;
-	s += (streak_tex.Sample(linClamp, uv + dy * 2.5).rgb + streak_tex.Sample(linClamp, uv - dy * 2.5).rgb) * 0.2 * sw;
-	s /= 1.0 + 1.4 * sw;
-	float3 sc = lerp(streak_color.rgb * maxc(s) * 1.5, s, source_tint);
-	float3 add = sc * streak_amount * 40.0;
+	// Cada parte se lee solo si su cantidad no es cero (ramas sobre uniformes: todos los pixeles van igual)
+	float3 add = float3(0.0, 0.0, 0.0);
 
-	float3 glow = glow_tex.Sample(linClamp, uv).rgb;
-	add += glow * bloom_amount * 2.0;
-	add += imageGhosts(uv) * ghost_amount * 3.0;
+	// Raya de lo brillante de la imagen: centro + suavizado vertical
+	if (streak_amount > 0.0) {
+		float2 dy = float2(0.0, streak_texel.y);
+		float3 s = streak_tex.Sample(linClamp, uv).rgb;
+		float sw = streak_softness;
+		if (sw > 0.0) {
+			s += (streak_tex.Sample(linClamp, uv + dy).rgb + streak_tex.Sample(linClamp, uv - dy).rgb) * 0.5 * sw;
+			s += (streak_tex.Sample(linClamp, uv + dy * 2.5).rgb + streak_tex.Sample(linClamp, uv - dy * 2.5).rgb) *
+			     0.2 * sw;
+			s /= 1.0 + 1.4 * sw;
+		}
+		float3 sc = lerp(streak_color.rgb * maxc(s) * 1.5, s, source_tint);
+		add += sc * streak_amount * 40.0;
+	}
+
+	if (bloom_amount > 0.0)
+		add += glow_tex.Sample(linClamp, uv).rgb * bloom_amount * 2.0;
+	if (ghost_amount > 0.0)
+		add += imageGhosts(uv) * ghost_amount * 3.0;
 
 	// Velo de lo brillante: promedio del resplandor en 5 puntos
-	float3 avg = glow_tex.Sample(linClamp, float2(0.5, 0.5)).rgb + glow_tex.Sample(linClamp, float2(0.2, 0.25)).rgb +
-		     glow_tex.Sample(linClamp, float2(0.8, 0.25)).rgb + glow_tex.Sample(linClamp, float2(0.2, 0.75)).rgb +
-		     glow_tex.Sample(linClamp, float2(0.8, 0.75)).rgb;
-	float3 veil = lerp(streak_color.rgb, float3(1.0, 1.0, 1.0), 0.5) * maxc(avg) * 0.2 * veil_amount;
+	float3 veil = float3(0.0, 0.0, 0.0);
+	if (veil_amount > 0.0) {
+		float3 avg = glow_tex.Sample(linClamp, float2(0.5, 0.5)).rgb +
+			     glow_tex.Sample(linClamp, float2(0.2, 0.25)).rgb +
+			     glow_tex.Sample(linClamp, float2(0.8, 0.25)).rgb +
+			     glow_tex.Sample(linClamp, float2(0.2, 0.75)).rgb +
+			     glow_tex.Sample(linClamp, float2(0.8, 0.75)).rgb;
+		veil = lerp(streak_color.rgb, float3(1.0, 1.0, 1.0), 0.5) * maxc(avg) * 0.2 * veil_amount;
+	}
 
 	add += virtualLight(uv, light0) + virtualLight(uv, light1) + virtualLight(uv, light2);
 

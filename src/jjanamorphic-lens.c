@@ -368,7 +368,14 @@ static void jja_render(void *data, gs_effect_t *unused)
 	obs_source_t *target = obs_filter_get_target(f->context);
 	uint32_t w = target ? obs_source_get_base_width(target) : 0;
 	uint32_t h = target ? obs_source_get_base_height(target) : 0;
-	if (!f->effect || !w || !h) {
+	// Lo que está en cero no se calcula: la raya de la imagen, su resplandor (bloom, fantasmas y velo) y las
+	// luces virtuales. Si no queda nada, el filtro deja pasar la fuente sin tocarla.
+	const bool want_streak = f->streak > 0.0f;
+	const bool want_glow = f->bloom > 0.0f || f->ghosts > 0.0f || f->veil > 0.0f;
+	bool want_lights = false;
+	for (int j = 0; j < MAX_LIGHTS; j++)
+		want_lights = want_lights || f->lights[j].z > 0.0f;
+	if (!f->effect || !w || !h || (!want_streak && !want_glow && !want_lights)) {
 		obs_source_skip_video_filter(f->context);
 		return;
 	}
@@ -387,12 +394,12 @@ static void jja_render(void *data, gs_effect_t *unused)
 
 	set_float(e, "threshold", f->threshold);
 	set_float(e, "knee", f->knee);
-	gs_texture_t *bright = draw_pass(f, f->bright, bw, bh, "Bright", src, w, h);
+	gs_texture_t *bright = (want_streak || want_glow) ? draw_pass(f, f->bright, bw, bh, "Bright", src, w, h) : NULL;
 
 	// Raya: 5 pasadas de 9 lecturas con paso 1, 3, 9, 27 y 81 texeles: cada pasada cubre de sobra el
 	// hueco entre las lecturas de la siguiente, asi la raya sale continua, sin puntos ni franjas, y
 	// llega a ~480 texeles
-	gs_texture_t *st = bright;
+	gs_texture_t *st = want_streak ? bright : NULL;
 	uint32_t iw = bw, ih = bh;
 	gs_texrender_t *ping[5] = {f->streak_a, f->streak_b, f->streak_a, f->streak_b, f->streak_a};
 	float stp = 1.0f;
@@ -406,7 +413,7 @@ static void jja_render(void *data, gs_effect_t *unused)
 	}
 
 	// Resplandor: a 1/8, dos desenfoques (paso 1 y paso 3) en cada eje
-	gs_texture_t *gl = bright ? draw_pass(f, f->glow_a, gw, gh, "Down", bright, bw, bh) : NULL;
+	gs_texture_t *gl = want_glow && bright ? draw_pass(f, f->glow_a, gw, gh, "Down", bright, bw, bh) : NULL;
 	for (int i = 0; i < 2 && gl; i++) {
 		float k = i ? 3.0f : 1.0f;
 		set_vec2(e, "blur_dir", k / (float)gw, 0.0f);
@@ -417,17 +424,19 @@ static void jja_render(void *data, gs_effect_t *unused)
 		gl = draw_pass(f, f->glow_a, gw, gh, "Blur", gl, gw, gh);
 	}
 	gs_blend_state_pop();
-	if (!st || !gl) {
+	if ((want_streak && !st) || (want_glow && !gl)) {
 		obs_source_skip_video_filter(f->context);
 		return;
 	}
 
+	// Lo que no se calculó no se lee (el shader lo salta con su cantidad en cero), pero queda una
+	// textura válida en su lugar
 	set_tex(e, "image", src);
-	set_tex(e, "streak_tex", st);
-	set_tex(e, "glow_tex", gl);
+	set_tex(e, "streak_tex", st ? st : src);
+	set_tex(e, "glow_tex", gl ? gl : src);
 	set_vec2(e, "size", (float)w, (float)h);
 	set_vec2(e, "streak_texel", 1.0f / (float)sw, 1.0f / (float)sh);
-	set_float(e, "streak_amount", f->streak);
+	set_float(e, "streak_amount", want_streak ? f->streak : 0.0f);
 	set_float(e, "streak_softness", f->streak_soft);
 	set_vec4(e, "streak_color", &f->streak_color);
 	set_float(e, "source_tint", f->source_tint);
