@@ -31,6 +31,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <plugin-support.h>
 #include <math.h>
 
+#include "canvas-color.h"
+
 #define S_THRESHOLD "threshold"
 #define S_KNEE "knee"
 #define S_STREAK "streak_amount"
@@ -64,6 +66,7 @@ struct jja {
 	obs_source_t *context;
 	gs_effect_t *effect;
 	gs_texrender_t *src, *bright, *streak_a, *streak_b, *glow_a, *glow_b;
+	gs_texrender_t *out; // solo con lienzo de 10 bits (canvas-color.h)
 	float elapsed;
 
 	float threshold, knee, streak, streak_length, streak_soft, source_tint, bloom, ghosts, veil;
@@ -156,6 +159,7 @@ static void jja_destroy(void *data)
 	gs_texrender_destroy(f->streak_b);
 	gs_texrender_destroy(f->glow_a);
 	gs_texrender_destroy(f->glow_b);
+	gs_texrender_destroy(f->out);
 	obs_leave_graphics();
 	bfree(f);
 }
@@ -450,6 +454,7 @@ static void jja_render(void *data, gs_effect_t *unused)
 	set_float(e, "light_length", f->light_length);
 	set_float(e, "light_thickness", f->light_thick);
 
+	const bool converted = canvas_begin(&f->out, w, h);
 	gs_blend_state_push();
 	gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
 	gs_technique_t *t = gs_effect_get_technique(e, "Composite");
@@ -462,6 +467,8 @@ static void jja_render(void *data, gs_effect_t *unused)
 	}
 	gs_technique_end(t);
 	gs_blend_state_pop();
+	if (converted)
+		canvas_end(f->out);
 }
 
 // ---------------------------------------------------------------------------------- propiedades
