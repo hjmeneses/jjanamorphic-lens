@@ -32,6 +32,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <math.h>
 
 #include "canvas-color.h"
+#include "source-color.h"
 
 #define S_THRESHOLD "threshold"
 #define S_KNEE "knee"
@@ -339,6 +340,14 @@ static gs_texture_t *draw_pass(struct jja *f, gs_texrender_t *tr, uint32_t tw, u
 	return gs_texrender_get_texture(tr);
 }
 
+// Deja pasar la fuente sin tocarla
+static void pass_through(obs_source_t *filter)
+{
+	const bool previous = source_color_begin(obs_filter_get_target(filter));
+	obs_source_skip_video_filter(filter);
+	gs_set_linear_srgb(previous);
+}
+
 // La fuente (con los filtros de antes) en f->src
 static gs_texture_t *render_input(struct jja *f, uint32_t w, uint32_t h)
 {
@@ -349,7 +358,9 @@ static gs_texture_t *render_input(struct jja *f, uint32_t w, uint32_t h)
 	vec4_zero(&clear);
 	gs_clear(GS_CLEAR_COLOR, &clear, 0.0f, 0);
 	gs_ortho(0.0f, (float)w, 0.0f, (float)h, -100.0f, 100.0f);
+	const bool prev_linear = source_color_begin(obs_filter_get_target(f->context));
 	bool ok = obs_source_process_filter_begin(f->context, GS_RGBA, OBS_NO_DIRECT_RENDERING);
+	gs_set_linear_srgb(prev_linear);
 	if (ok) {
 		gs_blend_state_push();
 		gs_blend_function(GS_BLEND_ONE, GS_BLEND_ZERO);
@@ -380,7 +391,7 @@ static void jja_render(void *data, gs_effect_t *unused)
 	for (int j = 0; j < MAX_LIGHTS; j++)
 		want_lights = want_lights || f->lights[j].z > 0.0f;
 	if (!f->effect || !w || !h || (!want_streak && !want_glow && !want_lights)) {
-		obs_source_skip_video_filter(f->context);
+		pass_through(f->context);
 		return;
 	}
 
@@ -429,7 +440,7 @@ static void jja_render(void *data, gs_effect_t *unused)
 	}
 	gs_blend_state_pop();
 	if ((want_streak && !st) || (want_glow && !gl)) {
-		obs_source_skip_video_filter(f->context);
+		pass_through(f->context);
 		return;
 	}
 
